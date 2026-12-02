@@ -341,6 +341,13 @@ body.theme-night .foot,body.theme-night .muted.out{color:rgba(239,228,204,.7)}
   </div>
   <div class="gap"></div>
   <div class="card">
+    <div class="hd" style="font-size:18px">익명 사용 통계</div>
+    <p class="muted">앱을 고치는 데 쓰려고 방문 수와 문제별 정답 여부를 익명으로 모읍니다. 이름 같은 개인정보는 모으지 않습니다.</p>
+    <div class="gap"></div>
+    <label style="display:flex;align-items:center;gap:10px;font-size:16px"><input type="checkbox" id="noStatsIn" style="width:20px;height:20px" onchange="S.noStats=this.checked;save()"> 통계 보내지 않기</label>
+  </div>
+  <div class="gap"></div>
+  <div class="card">
     <div class="hd" style="font-size:18px">문제 시트</div>
     <p class="muted" id="srcNote2"></p>
     <div class="gap"></div>
@@ -370,6 +377,27 @@ const BUILTIN = {"q":[["번호","단원","난이도","문장(빈칸은 ___)","�
 const KEY = 'eomyeong-v1';
 let S = Object.assign({name:'', theme:'hanji', cleared:{}, wrong:{}, total:0}, JSON.parse(localStorage.getItem(KEY)||'{}'));
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
+
+// ── 익명 사용 통계: GA4(방문) + 구글 시트(문제별 정답 여부) ──
+const GA_ID = "G-1M3S9G91BL";
+const LOG_URL = "https://script.google.com/macros/s/AKfycbzf0ql1sxt_U5SdCC7hed8RiztD-WT2No2XPRuax9ek9feWJu6KtZZ540pEmBHq84Vb/exec";
+const LIVE = location.hostname === 'chabumsuk.github.io';
+const UID = localStorage.getItem('eomyeong-uid') || (()=>{const u=Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);localStorage.setItem('eomyeong-uid',u);return u})();
+const DEV = /iPhone|iPad|iPod/i.test(navigator.userAgent)?'iOS':(/Android/i.test(navigator.userAgent)?'Android':'PC');
+let LOGQ = [];
+function statsOn(){return LIVE && !S.noStats}
+function track(ev, data){ if(!statsOn()) return; LOGQ.push(Object.assign({ev}, data||{})); }
+function flushLog(){ if(!statsOn()||!LOGQ.length||!LOG_URL.startsWith('https')) {LOGQ=[];return}
+  const body=JSON.stringify({uid:UID,dev:DEV,events:LOGQ.splice(0,60)});
+  try{ fetch(LOG_URL,{method:'POST',mode:'no-cors',keepalive:true,headers:{'Content-Type':'text/plain;charset=utf-8'},body}) }catch(e){} }
+function gaEvent(name, params){ if(statsOn() && window.gtag) gtag('event', name, params||{}); }
+if (LIVE && GA_ID.startsWith('G-') && !S.noStats) {
+  const s=document.createElement('script'); s.async=true; s.src='https://www.googletagmanager.com/gtag/js?id='+GA_ID; document.head.appendChild(s);
+  window.dataLayer=window.dataLayer||[]; window.gtag=function(){dataLayer.push(arguments)}; gtag('js', new Date()); gtag('config', GA_ID, {anonymize_ip:true});
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') flushLog(); });
+track('방문'); setTimeout(flushLog, 1500);
+
 
 let QS=[], KS=[], SRC='';
 const MODE = {'고르기':'choice','OX':'ox','틀린곳찾기':'find','받아쓰기':'type','혼합':'mix','속도전':'speed'};
@@ -443,7 +471,7 @@ function startQuest(){const k=cur.k;cur.review=false;cur.list=shuffle(poolFor(k)
 function startReview(){const ids=Object.keys(S.wrong).filter(id=>S.wrong[id]>0);const list=shuffle(QS.filter(q=>ids.includes(q.id))).slice(0,15);
   if(!list.length){alert('실록에 남은 오답이 없느니라. 훌륭하구나!');return}
   cur={k:{name:'실록 복습',place:'실록',mode:'mix',n:list.length,pass:0,title:''},review:true,list};beginPlay()}
-function beginPlay(){Object.assign(cur,{i:0,ok:0,wrongs:[],done:false});go('play');
+function beginPlay(){Object.assign(cur,{i:0,ok:0,wrongs:[],done:false});go('play');track('퀘스트시작',{quest:cur.k.name,mode:cur.k.mode});gaEvent('quest_start',{quest_name:cur.k.name});
   if(cur.k.mode==='speed'){cur.left=cur.k.time;$('timer').style.display='';$('qNum').style.display='none';$('timer').textContent=cur.left+'초';
     clearInterval(timerId);timerId=setInterval(()=>{cur.left--;$('timer').textContent=cur.left+'초';$('progBar').style.width=(100-cur.left/cur.k.time*100)+'%';if(cur.left<=0){clearInterval(timerId);finish()}},1000)}
   else{$('timer').style.display='none';$('qNum').style.display=''}
@@ -476,7 +504,7 @@ function showQ(){const k=cur.k;const q=cur.list[cur.i%cur.list.length];cur.q=q;c
 }
 const OK_SAY=['옳도다!','과연 바르구나.','백성이 읽기 쉽겠구나.','훌륭하도다.','그렇지, 바로 그것이니라.'];
 const NO_SAY=['아쉽구나. 다시 보거라.','헷갈릴 만하니라.','이것은 꼭 기억하거라.','다음엔 틀리지 않으리라 믿노라.'];
-function judge(ok,typed){if(cur.answered)return;cur.answered=true;const q=cur.q;
+function judge(ok,typed){if(cur.answered)return;cur.answered=true;const q=cur.q;track('답',{quest:cur.k.name,mode:cur.m,qid:q.id,word:q.a,ok:!!ok});
   if(ok){cur.ok++;$('okStamp').classList.add('go');const f=$('flash');f.className='flash';void f.offsetWidth;f.className='flash ok';
     if(cur.review){S.wrong[q.id]=Math.max(0,(S.wrong[q.id]||1)-1);if(!S.wrong[q.id])delete S.wrong[q.id]}}
   else{$('noMark').classList.add('go');cur.wrongs.push({q,typed});S.wrong[q.id]=(S.wrong[q.id]||0)+1;if(navigator.vibrate)navigator.vibrate(60)}
@@ -506,6 +534,7 @@ function finish(){if(cur.done)return;cur.done=true;clearInterval(timerId);const 
   else{html=`<div class="card" style="text-align:center"><div class="decree" style="justify-content:center;align-items:center"><img class="sejong" alt=""></div><div class="gap"></div>
     <div class="score">${speed?score+'개':score+'점'}</div><div class="muted">통과 기준 ${speed?k.n+'개':k.pass+'점'}</div><div class="gap"></div>
     <div class="hd" style="font-size:21px">조금만 더 정진하거라. 틀린 말은 실록에 적어 두었노라.</div></div>`}
+  track('퀘스트완료',{quest:k.name,mode:k.mode,score,pass});flushLog();gaEvent('quest_complete',{quest_name:k.name,score,pass:pass?1:0});
   $('resBox').innerHTML=html;document.querySelectorAll('#resBox img.sejong').forEach(i=>i.src=SEJONG_IMG);
   $('resWrong').innerHTML=cur.wrongs.length?cur.wrongs.map(({q})=>`<div><em>${esc(q.a)}</em> (O) &nbsp; <s>${esc(q.w)}</s> (X)<div class="muted">${esc(q.e)}</div></div>`).join(''):'<div class="muted">하나도 틀리지 않았노라!</div>';
   go('result')}
@@ -516,7 +545,7 @@ function renderNotes(){const ids=Object.keys(S.wrong).filter(id=>S.wrong[id]>0);
   $('noteList').innerHTML=list.length?list.map(q=>`<div class="item"><b style="color:var(--seal)">${esc(q.a)}</b> &nbsp;<s class="muted">${esc(q.w)}</s> <span class="badge">${S.wrong[q.id]}번 틀림</span><div class="muted">${esc(q.e)}</div></div>`).join(''):'<div class="muted">아직 기록된 오답이 없느니라.</div>'}
 function renderTitles(){$('titleList').innerHTML=KS.map(k=>{const ok=S.cleared[k.name]?.pass;return `<div class="title-item ${ok?'':'no'}"><span class="seal sm">${ok?'得':'未'}</span><div><div class="hd" style="font-size:19px">${esc(k.title)}</div><div class="muted">${esc(k.place)} · ${esc(k.name)}</div></div></div>`}).join('')+
   `<p class="muted" style="margin-top:12px">지금까지 푼 문제 ${S.total}개</p>`}
-function renderSettings(){$('nameIn').value=S.name||'';
+function renderSettings(){$('nameIn').value=S.name||'';$('noStatsIn').checked=!!S.noStats;
   $('themeList').innerHTML=THEMES.map(t=>`<button class="theme-opt ${S.theme===t.id?'on':''}" onclick="setTheme('${t.id}')"><span class="sw">${t.c.map((c,i)=>`<i style="background:${c};width:${[26,14,6][i]}px"></i>`).join('')}</span><span><b class="hd" style="font-size:17px">${t.name}</b><br><span class="muted">${t.why}</span></span></button>`).join('')}
 function setTheme(id){S.theme=id;save();applyTheme();renderSettings()}
 function applyTheme(){document.body.className=S.theme==='hanji'?'':'theme-'+S.theme;document.querySelector('meta[name=theme-color]').content=THEMES.find(t=>t.id===S.theme).c[0]}
@@ -527,7 +556,7 @@ const DEV_BANNER = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX
 const APP_URL = "https://chabumsuk.github.io/eomyeong/";
 function shareText(){return "[맞춤법 어명록]\n세종대왕이 내리는 어명! 헷갈리는 맞춤법 "+(QS.length||240)+"문제를 퀘스트로 깨 보세요.\n맞다·맡다, 낫다·낮다·낳다 구별되시나요?\n만든 사람 : 차범석\n\n"+APP_URL}
 async function shareApp(){
-  const text=shareText();
+  const text=shareText();track('알리기');flushLog();gaEvent('share',{method:'kakao'});
   if(navigator.share){try{await navigator.share({title:'맞춤법 어명록',text});return}catch(e){if(e&&e.name==='AbortError')return}}
   $('shareText').textContent=text;
   const t=document.createElement('textarea');t.value=text;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}t.remove();
